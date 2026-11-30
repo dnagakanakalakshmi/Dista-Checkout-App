@@ -736,6 +736,9 @@ function RewardForm({ reward, segments, currencyCode, onChange, onSave, onCancel
     <Card>
       <BlockStack gap="300">
         <FormLayout>
+          <Text as="h3" variant="headingMd">
+            Reward details
+          </Text>
           <TextField
             label="Label"
             value={reward.label}
@@ -758,9 +761,8 @@ function RewardForm({ reward, segments, currencyCode, onChange, onSave, onCancel
             autoComplete="off"
             helpText="Optional subtitle shown below the offer label."
           />
-          <Text as="h3" variant="headingSm">Reward image</Text>
           <Text as="p" variant="bodySm" tone="subdued">
-            Optionally choose an image from your Shopify Files to show on the reward card.
+            Optional image shown on the scratch card.
           </Text>
           <InlineStack gap="200" blockAlign="center">
             <Button
@@ -789,18 +791,54 @@ function RewardForm({ reward, segments, currencyCode, onChange, onSave, onCancel
               <Text as="span" variant="bodySm" tone="subdued">No image selected</Text>
             )}
           </InlineStack>
+
+          <Text as="h3" variant="headingMd">
+            Reward offer
+          </Text>
+          <FormLayout.Group condensed>
+            <Select
+              label="Reward type"
+              options={types.map((value) => ({ label: typeLabels[value], value }))}
+              value={reward.type}
+              onChange={(value) =>
+                value === "FREE_SHIPPING"
+                  ? onChange({
+                      ...reward,
+                      type: value,
+                      collectionId: "",
+                      collectionHandle: "",
+                      collectionTitle: "",
+                    })
+                  : set("type", value)
+              }
+            />
+            {reward.type === "FREE_SHIPPING" ? (
+              <Text as="p" variant="bodySm" tone="subdued">
+                Free shipping rewards do not need a value.
+              </Text>
+            ) : (
+              <TextField
+                label={reward.type === "PERCENT" ? "Discount percentage" : "Discount amount"}
+                type="number"
+                value={String(reward.value)}
+                onChange={(value) => set("value", value)}
+                autoComplete="off"
+                required
+                min={0}
+                max={reward.type === "PERCENT" ? 100 : undefined}
+                suffix={reward.type === "PERCENT" ? "%" : currencyCode}
+              />
+            )}
+          </FormLayout.Group>
           {reward.type === "FREE_SHIPPING" ? (
             <Text as="p" variant="bodySm" tone="subdued">
               Shop Now will send customers to your storefront home page.
             </Text>
           ) : (
             <>
-              <Text as="h3" variant="headingSm">
-                Discount collection and destination
-              </Text>
               <Text as="p" variant="bodySm" tone="subdued">
-                Percent and fixed discounts apply only to this collection, or all products if none is selected. After
-                applying, customers are sent here; leave it empty to send them to the storefront home page.
+                Optionally limit this discount to a collection and send customers there after applying it. Leave it
+                empty to apply to all products and send customers to the storefront home page.
               </Text>
               <InlineStack gap="200" blockAlign="center">
                 <Button onClick={pickCollection}>Select collection</Button>
@@ -822,59 +860,37 @@ function RewardForm({ reward, segments, currencyCode, onChange, onSave, onCancel
               </InlineStack>
             </>
           )}
-          <Select
-            label="Type"
-            options={types.map((value) => ({ label: typeLabels[value], value }))}
-            value={reward.type}
-            onChange={(value) =>
-              value === "FREE_SHIPPING"
-                ? onChange({
-                    ...reward,
-                    type: value,
-                    collectionId: "",
-                    collectionHandle: "",
-                    collectionTitle: "",
-                  })
-                : set("type", value)
-            }
-          />
-          {reward.type === "FREE_SHIPPING" ? (
-            <Text as="p" variant="bodySm" tone="subdued">
-              Free shipping rewards do not need a value.
-            </Text>
-          ) : (
+
+          <Text as="h3" variant="headingMd">
+            Issuance eligibility
+          </Text>
+          <FormLayout.Group condensed>
             <TextField
-              label="Value"
+              label="Win chance weight"
               type="number"
-              value={String(reward.value)}
-              onChange={(value) => set("value", value)}
+              value={String(reward.weight)}
+              onChange={(value) => set("weight", value)}
               autoComplete="off"
-              required
-              min={0}
-              max={reward.type === "PERCENT" ? 100 : undefined}
+              helpText="Relative chance among eligible rewards."
             />
-          )}
-          <TextField
-            label="Win chance weight"
-            type="number"
-            value={String(reward.weight)}
-            onChange={(value) => set("weight", value)}
-            autoComplete="off"
-            helpText="Required for reward selection. This is a relative chance among eligible rewards: 20 is twice as likely as 10."
-          />
-          <TextField
-            label={`Minimum order (${currencyCode})`}
-            type="number"
-            value={String(reward.minOrderValue)}
-            onChange={(value) => set("minOrderValue", value)}
-            autoComplete="off"
-            helpText="Shopify checks the order total in your store currency, even when the buyer pays in another currency."
-          />
-          <Text as="h3" variant="headingSm">
+            <TextField
+              label={`Minimum order (${currencyCode})`}
+              type="number"
+              value={String(reward.minOrderValue)}
+              onChange={(value) => set("minOrderValue", value)}
+              autoComplete="off"
+              helpText="Order total is checked in your store currency."
+            />
+          </FormLayout.Group>
+          <Text as="p" variant="bodySm" tone="subdued">
+            Customers must meet the minimum order. If segments are selected, they must match at least one. Weight
+            controls the chance of receiving this reward relative to other eligible rewards.
+          </Text>
+          <Text as="h4" variant="headingSm">
             Customer segments
           </Text>
           <Text as="p" variant="bodySm" tone="subdued">
-            Leave all unchecked to allow every customer. A customer in any selected segment can receive this reward.
+            Leave all unchecked to allow every customer.
           </Text>
           {segments.length ? (
             segments.map((segment) => (
@@ -897,13 +913,30 @@ function RewardForm({ reward, segments, currencyCode, onChange, onSave, onCancel
           )}
           <FormLayout.Group condensed>
             <TextField
+              label="Max issued"
+              type="number"
+              value={String(reward.maxIssued ?? "")}
+              onChange={(value) => set("maxIssued", value)}
+              autoComplete="off"
+              helpText="Leave blank for unlimited."
+            />
+            <Checkbox label="Active" checked={!!reward.active} onChange={(value) => set("active", value)} />
+          </FormLayout.Group>
+
+          <Text as="h3" variant="headingMd">
+            Card validity
+          </Text>
+          <Text as="p" variant="bodySm" tone="subdued">
+            How long the reward stays valid after the customer reveals it.
+          </Text>
+          <FormLayout.Group condensed>
+            <TextField
               label="Expiry duration"
               type="number"
               min={1}
               value={String(reward.expiryValue)}
               onChange={(value) => set("expiryValue", value)}
               autoComplete="off"
-              helpText="How long the reward stays valid after it is revealed"
             />
             <Select
               label="Expiry unit"
@@ -917,15 +950,6 @@ function RewardForm({ reward, segments, currencyCode, onChange, onSave, onCancel
               onChange={(value) => set("expiryUnit", value)}
             />
           </FormLayout.Group>
-          <TextField
-            label="Max issued"
-            type="number"
-            value={String(reward.maxIssued ?? "")}
-            onChange={(value) => set("maxIssued", value)}
-            autoComplete="off"
-            helpText="Leave blank for unlimited"
-          />
-          <Checkbox label="Active" checked={!!reward.active} onChange={(value) => set("active", value)} />
         </FormLayout>
         <InlineStack gap="200">
           <Button
