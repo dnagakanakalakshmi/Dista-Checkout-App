@@ -38,7 +38,7 @@ function ScratchThankYou() {
         : languageParts?.[0];
   const marketPath = marketLocale ? `/${marketLocale}` : "";
   const origin = storefrontOrigin.replace(/\/$/, "");
-  const accountUrl = `${origin}/account?tab=scratchRewards`;
+  const accountUrl = `${origin}/account?tab=scratchCards`;
 
   useEffect(() => {
     const unsubscribe = shopify.orderConfirmation?.subscribe?.((value) => {
