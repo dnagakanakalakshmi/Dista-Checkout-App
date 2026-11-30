@@ -3,7 +3,6 @@ import db from "../db.server.js";
 import { unauthenticated } from "../shopify.server.js";
 import { eligibleRewards, pickReward } from "./pick-reward.js";
 import { signToken, verifyToken } from "./scratch-token.js";
-import { DEFAULT_SCRATCH_REWARDS, defaultRewardId } from "./scratch-defaults.js";
 import {
   expiryDateFromConfig,
   SCRATCH_REWARD_TYPES,
@@ -45,29 +44,12 @@ function orderFields(order) {
   };
 }
 
-export async function ensureScratchSetup(shop, createDefaults = true) {
+export async function ensureScratchSetup(shop) {
   await db.scratchConfig.upsert({
     where: { shop },
     update: {},
     create: { shop },
   });
-  if (!createDefaults) return;
-  const existing = await db.rewardTemplate.count({ where: { shop } });
-  if (existing > 0) return;
-  for (const reward of DEFAULT_SCRATCH_REWARDS) {
-    try {
-      await db.rewardTemplate.create({
-        data: {
-          id: defaultRewardId(shop, reward.label),
-          shop,
-          ...reward,
-          active: true,
-        },
-      });
-    } catch (error) {
-      if (!isUniqueError(error)) throw error;
-    }
-  }
 }
 
 export async function findCardForOrder(shop, orderId) {
@@ -129,7 +111,7 @@ async function issueCardForOrderInternal(shop, orderPayload) {
     return existing;
   }
 
-  await ensureScratchSetup(shop, false);
+  await ensureScratchSetup(shop);
 
   const activeRewards = await db.rewardTemplate.findMany({
     where: { shop, active: true, type: { in: SCRATCH_REWARD_TYPES } },

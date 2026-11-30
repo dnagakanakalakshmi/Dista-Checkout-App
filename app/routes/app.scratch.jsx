@@ -735,10 +735,13 @@ function RewardForm({ reward, segments, currencyCode, onChange, onSave, onCancel
   return (
     <Card>
       <BlockStack gap="300">
-        <FormLayout>
+        <InlineStack align="space-between" blockAlign="center">
           <Text as="h3" variant="headingMd">
             Reward details
           </Text>
+          <Checkbox label="Active" checked={!!reward.active} onChange={(value) => set("active", value)} />
+        </InlineStack>
+        <FormLayout>
           <TextField
             label="Label"
             value={reward.label}
@@ -911,17 +914,14 @@ function RewardForm({ reward, segments, currencyCode, onChange, onSave, onCancel
               No customer segments found.
             </Text>
           )}
-          <FormLayout.Group condensed>
-            <TextField
-              label="Max issued"
-              type="number"
-              value={String(reward.maxIssued ?? "")}
-              onChange={(value) => set("maxIssued", value)}
-              autoComplete="off"
-              helpText="Leave blank for unlimited."
-            />
-            <Checkbox label="Active" checked={!!reward.active} onChange={(value) => set("active", value)} />
-          </FormLayout.Group>
+          <TextField
+            label="Max issued"
+            type="number"
+            value={String(reward.maxIssued ?? "")}
+            onChange={(value) => set("maxIssued", value)}
+            autoComplete="off"
+            helpText="Leave blank for unlimited."
+          />
 
           <Text as="h3" variant="headingMd">
             Card validity
