@@ -1,6 +1,6 @@
 import { json } from "@remix-run/node";
 import { useFetcher, useLoaderData } from "@remix-run/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Banner,
   BlockStack,
@@ -9,6 +9,7 @@ import {
   Checkbox,
   DataTable,
   FormLayout,
+  InlineGrid,
   InlineStack,
   Layout,
   Modal,
@@ -78,7 +79,7 @@ export const loader = async ({ request }) => {
     throw new Error("Unable to load the shop currency for scratch reward minimums.");
   }
   const now = new Date();
-  const [rewardRecords, issued, revealed, expired, voided] = await Promise.all([
+  const [rewardRecords, totalCards, revealed, expired, voided] = await Promise.all([
     db.rewardTemplate.findMany({ where: { shop }, orderBy: { label: "asc" } }),
     db.scratchCard.count({ where: { shop } }),
     db.scratchCard.count({
@@ -93,6 +94,7 @@ export const loader = async ({ request }) => {
         shop,
         OR: [
           { status: "EXPIRED" },
+          { status: "ISSUED", expiresAt: { lte: now } },
           { status: "REVEALED", expiresAt: { lte: now } },
         ],
       },
@@ -103,7 +105,7 @@ export const loader = async ({ request }) => {
     rewards: rewardRecords.filter((reward) => !reward.deletedAt),
     currencyCode,
     segments: segmentsPayload.data?.segments?.nodes || [],
-    stats: { issued, revealed, expired, voided },
+    stats: { totalCards, revealed, expired, voided },
   });
 };
 
@@ -292,11 +294,6 @@ export default function ScratchAdmin() {
       encType: "application/json",
     });
 
-  const totalWeight = useMemo(
-    () => data.rewards.filter((reward) => reward.active).reduce((sum, reward) => sum + reward.weight, 0),
-    [data.rewards],
-  );
-
   const rows = data.rewards.map((reward) => [
     reward.label,
     reward.category || "Other Scratch Cards",
@@ -309,7 +306,6 @@ export default function ScratchAdmin() {
           .join(", ")
       : "All customers",
     unitLabel(reward.expiryValue ?? 48, reward.expiryUnit),
-    `${reward.weight} / ${reward.active && totalWeight ? ((reward.weight / totalWeight) * 100).toFixed(1) : 0}%`,
     reward.active ? "Yes" : "No",
     <InlineStack key={reward.id} gap="200">
       <Button
@@ -340,9 +336,15 @@ export default function ScratchAdmin() {
       </Button>
     </InlineStack>,
   ]);
+  const metrics = [
+    { label: "Total cards", value: data.stats.totalCards },
+    { label: "Active revealed", value: data.stats.revealed },
+    { label: "Expired", value: data.stats.expired },
+    { label: "Voided", value: data.stats.voided },
+  ];
 
   return (
-    <Page>
+    <Page fullWidth>
       <TitleBar title="Scratch Cards" />
       <BlockStack gap="400">
         <Banner tone="info">
@@ -351,6 +353,27 @@ export default function ScratchAdmin() {
         </Banner>
         {error ? <Banner tone="critical">{error}</Banner> : null}
         {notice ? <Banner tone="success">{notice}</Banner> : null}
+        <Card>
+          <BlockStack gap="400">
+            <Text as="h2" variant="headingMd">
+              Performance overview
+            </Text>
+            <InlineGrid columns={{ xs: 2, sm: 4 }} gap="300">
+              {metrics.map((metric) => (
+                <Card key={metric.label}>
+                  <BlockStack gap="200">
+                    <Text as="p" variant="bodySm" tone="subdued">
+                      {metric.label}
+                    </Text>
+                    <Text as="p" variant="headingLg">
+                      {metric.value}
+                    </Text>
+                  </BlockStack>
+                </Card>
+              ))}
+            </InlineGrid>
+          </BlockStack>
+        </Card>
         <Layout>
           <Layout.Section>
             <Card>
@@ -376,10 +399,6 @@ export default function ScratchAdmin() {
                   Minimum order values are in your store currency ({data.currencyCode}). Shopify converts orders paid
                   in other currencies to your store currency before checking eligibility.
                 </Text>
-                <Text as="p" variant="bodyMd" tone="subdued">
-                  Total cards: {data.stats.issued} · Revealed: {data.stats.revealed} · Expired: {data.stats.expired} ·
-                  Voided: {data.stats.voided}
-                </Text>
                 {draft ? (
                   <RewardForm
                     reward={draft}
@@ -392,9 +411,10 @@ export default function ScratchAdmin() {
                   />
                 ) : null}
                 <DataTable
-                columnContentTypes={["text", "text", "text", "numeric", "numeric", "text", "text", "text", "text", "text"]}
-                headings={["Label", "Account category", "Type", "Value", `Min order (${data.currencyCode})`, "Customer segments", "Expiry", "Weight / active share", "Active", ""]}
+                  columnContentTypes={["text", "text", "text", "numeric", "numeric", "text", "text", "text", "text"]}
+                  headings={["Label", "Account category", "Type", "Value", `Min order (${data.currencyCode})`, "Customer segments", "Expiry", "Active", ""]}
                   rows={rows}
+                  hideScrollIndicator
                 />
               </BlockStack>
             </Card>
