@@ -127,13 +127,6 @@ export function expiryDateFromConfig(config = {}, start = new Date()) {
   return expiresAt;
 }
 
-export function expiryForIssuedCard(card) {
-  if (card?.status !== "ISSUED") return null;
-  if (card.expiresAt) return card.expiresAt;
-  if (!card.issuedAt || !card.rewardTemplate) return null;
-  return expiryDateFromConfig(card.rewardTemplate, card.issuedAt);
-}
-
 export function resultFor(card) {
   if (!card) return { state: "invalid" };
   const template = card.rewardTemplate;
@@ -147,7 +140,7 @@ export function resultFor(card) {
     value: template?.value,
   };
   if (card.status === "ISSUED") {
-    const expiresAt = expiryForIssuedCard(card);
+    const expiresAt = card.expiresAt || null;
     const isExpired = expiresAt && new Date(expiresAt) <= new Date();
     return {
       state: isExpired ? "expired" : "issued",
@@ -165,7 +158,7 @@ export function resultFor(card) {
     };
   }
   const expiresAt = card.expiresAt ? new Date(card.expiresAt) : null;
-  if (card.status === "EXPIRED" || (expiresAt && expiresAt < new Date())) {
+  if (card.status === "EXPIRED" || (expiresAt && expiresAt <= new Date())) {
     return {
       state: "expired",
       ...display,
