@@ -750,20 +750,22 @@ function RewardForm({ reward, segments, currencyCode, onChange, onSave, onCancel
             required
             helpText="Required. Shown as the reward title to customers."
           />
-          <TextField
-            label="Account page category"
-            value={reward.category ?? ""}
-            onChange={(value) => set("category", value)}
-            autoComplete="off"
-            helpText="Optional. Rewards with the same category appear together. Clear this field to use the default category."
-          />
-          <TextField
-            label="Account page description"
-            value={reward.description || ""}
-            onChange={(value) => set("description", value)}
-            autoComplete="off"
-            helpText="Optional subtitle shown below the offer label."
-          />
+          <FormLayout.Group condensed>
+            <TextField
+              label="Account page category"
+              value={reward.category ?? ""}
+              onChange={(value) => set("category", value)}
+              autoComplete="off"
+              helpText="Optional. Rewards with the same category appear together. Clear this field to use the default category."
+            />
+            <TextField
+              label="Account page description"
+              value={reward.description || ""}
+              onChange={(value) => set("description", value)}
+              autoComplete="off"
+              helpText="Optional subtitle shown below the offer label."
+            />
+          </FormLayout.Group>
           <Text as="p" variant="bodySm" tone="subdued">
             Optional image shown on the scratch card.
           </Text>
