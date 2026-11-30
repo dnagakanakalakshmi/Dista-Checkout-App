@@ -22,6 +22,7 @@ import { TitleBar, useAppBridge } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
 import { ensureScratchSetup } from "../models/scratch.server";
+import { idOf } from "../models/scratch-util.js";
 
 const types = ["PERCENT", "FIXED", "FREE_SHIPPING", "WALLET", "POINTS"];
 const expiryUnits = ["HOURS", "DAYS", "WEEKS", "MONTHS"];
@@ -101,11 +102,91 @@ export const loader = async ({ request }) => {
     }),
     db.scratchCard.count({ where: { shop, status: "VOID" } }),
   ]);
+  const cardsWithCustomers = await db.scratchCard.findMany({
+    where: { shop, customerId: { not: null } },
+    select: { customerId: true, status: true, issuedAt: true, expiresAt: true },
+  });
+  const customerActivityById = new Map();
+  for (const card of cardsWithCustomers) {
+    const customerId = idOf(card.customerId);
+    if (!customerId) continue;
+    let activity = customerActivityById.get(customerId);
+    if (!activity) {
+      activity = {
+        customerId,
+        name: `Customer ${customerId}`,
+        email: "",
+        cards: 0,
+        issued: 0,
+        revealed: 0,
+        redeemed: 0,
+        expired: 0,
+        voided: 0,
+        lastIssuedAt: card.issuedAt,
+      };
+      customerActivityById.set(customerId, activity);
+    }
+    activity.cards += 1;
+    if (new Date(card.issuedAt) > new Date(activity.lastIssuedAt)) {
+      activity.lastIssuedAt = card.issuedAt;
+    }
+    const isPastExpiry = card.expiresAt && new Date(card.expiresAt) <= now;
+    if (card.status === "REDEEMED") activity.redeemed += 1;
+    else if (card.status === "VOID") activity.voided += 1;
+    else if (
+      card.status === "EXPIRED" ||
+      (["ISSUED", "REVEALED"].includes(card.status) && isPastExpiry)
+    ) {
+      activity.expired += 1;
+    } else if (card.status === "ISSUED") activity.issued += 1;
+    else if (card.status === "REVEALED") activity.revealed += 1;
+  }
+  const customerIds = [...customerActivityById.keys()];
+  for (let offset = 0; offset < customerIds.length; offset += 100) {
+    const customerGids = customerIds
+      .slice(offset, offset + 100)
+      .map((customerId) => `gid://shopify/Customer/${customerId}`);
+    const customerResponse = await admin.graphql(
+      `#graphql
+      query ScratchCustomerDetails($ids: [ID!]!) {
+        nodes(ids: $ids) {
+          ... on Customer {
+            id
+            displayName
+            email
+          }
+        }
+      }`,
+      { variables: { ids: customerGids } },
+    );
+    const customerPayload = await customerResponse.json();
+    if (customerPayload.errors?.length) {
+      throw new Error(
+        `Unable to load scratch-card customer details: ${customerPayload.errors
+          .map((error) => error.message)
+          .join("; ")}`,
+      );
+    }
+    if (!customerPayload.data?.nodes) {
+      throw new Error("Unable to load scratch-card customer details.");
+    }
+    for (const customer of customerPayload.data.nodes) {
+      if (!customer) continue;
+      const activity = customerActivityById.get(idOf(customer.id));
+      if (!activity) continue;
+      activity.name = customer.displayName || activity.name;
+      activity.email = customer.email || "";
+    }
+  }
+  const customerActivity = [...customerActivityById.values()].sort(
+    (first, second) => new Date(second.lastIssuedAt) - new Date(first.lastIssuedAt),
+  );
   return json({
     rewards: rewardRecords.filter((reward) => !reward.deletedAt),
     currencyCode,
     segments: segmentsPayload.data?.segments?.nodes || [],
-    stats: { totalCards, revealed, expired, voided },
+    stats: { totalCards, revealed, expired, voided, customers: customerActivity.length },
+    customerActivity,
   });
 };
 
@@ -278,6 +359,7 @@ export default function ScratchAdmin() {
   const fetcher = useFetcher();
   const [draft, setDraft] = useState(null);
   const [deleteCandidate, setDeleteCandidate] = useState(null);
+  const [customerSearch, setCustomerSearch] = useState("");
   const saving = fetcher.state !== "idle";
   const error = fetcher.data?.ok === false ? fetcher.data.error : null;
   const notice = fetcher.data?.ok ? fetcher.data.message : null;
@@ -341,7 +423,26 @@ export default function ScratchAdmin() {
     { label: "Active revealed", value: data.stats.revealed },
     { label: "Expired", value: data.stats.expired },
     { label: "Voided", value: data.stats.voided },
+    { label: "Customers", value: data.stats.customers },
   ];
+  const normalizedCustomerSearch = customerSearch.trim().toLowerCase();
+  const customerRows = data.customerActivity
+    .filter((customer) =>
+      [customer.name, customer.email, customer.customerId].some((value) =>
+        value.toLowerCase().includes(normalizedCustomerSearch),
+      ),
+    )
+    .map((customer) => [
+      customer.name,
+      customer.email || "—",
+      String(customer.cards),
+      String(customer.issued),
+      String(customer.revealed),
+      String(customer.redeemed),
+      String(customer.expired),
+      String(customer.voided),
+      new Date(customer.lastIssuedAt).toLocaleDateString(),
+    ]);
 
   return (
     <Page fullWidth>
@@ -420,6 +521,62 @@ export default function ScratchAdmin() {
             </Card>
           </Layout.Section>
         </Layout>
+        <Card>
+          <BlockStack gap="400">
+            <InlineStack align="space-between" blockAlign="center">
+              <BlockStack gap="100">
+                <Text as="h2" variant="headingMd">
+                  Customer activity
+                </Text>
+                <Text as="p" variant="bodySm" tone="subdued">
+                  Scratch-card activity for customers linked to a Shopify customer profile.
+                </Text>
+              </BlockStack>
+              <TextField
+                label="Search customers"
+                labelHidden
+                placeholder="Search name, email, or customer ID"
+                value={customerSearch}
+                onChange={setCustomerSearch}
+                autoComplete="off"
+              />
+            </InlineStack>
+            {customerRows.length ? (
+              <DataTable
+                columnContentTypes={[
+                  "text",
+                  "text",
+                  "numeric",
+                  "numeric",
+                  "numeric",
+                  "numeric",
+                  "numeric",
+                  "numeric",
+                  "text",
+                ]}
+                headings={[
+                  "Customer",
+                  "Email",
+                  "Cards",
+                  "Issued",
+                  "Revealed",
+                  "Redeemed",
+                  "Expired",
+                  "Voided",
+                  "Last issued",
+                ]}
+                rows={customerRows}
+                hideScrollIndicator
+              />
+            ) : (
+              <Text as="p" variant="bodyMd" tone="subdued">
+                {data.customerActivity.length
+                  ? "No customers match your search."
+                  : "No customer-linked scratch cards yet."}
+              </Text>
+            )}
+          </BlockStack>
+        </Card>
       </BlockStack>
       <Modal
         open={Boolean(deleteCandidate)}
