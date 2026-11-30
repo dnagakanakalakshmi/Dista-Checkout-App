@@ -148,6 +148,19 @@ test("resultFor never re-issues a revealed or void card", () => {
       expiresAt: new Date("2027-10-30T12:00:00.000Z"),
     },
   );
+  assert.equal(
+    resultFor({
+      status: "ISSUED",
+      issuedAt: new Date("2027-03-08T23:30:00.000Z"),
+      revealedAt: new Date("2027-03-10T12:00:00.000Z"),
+      rewardTemplate: {
+        ...displayFields,
+        expiryValue: 2,
+        expiryUnit: "DAYS",
+      },
+    }).expiresAt.toISOString(),
+    "2027-03-10T23:59:59.999Z",
+  );
   assert.equal(resultFor({ status: "VOID" }).state, "void");
   assert.equal(resultFor({ status: "EXPIRED" }).state, "expired");
   assert.deepEqual(
@@ -193,15 +206,23 @@ test("expiry duration supports calendar months", () => {
   );
 });
 
-test("expiry duration supports elapsed hours, days, and weeks", () => {
+test("day expiry ends at 23:59:59.999 UTC after the configured calendar days", () => {
+  const start = new Date("2026-03-08T23:30:00.000Z");
+  assert.equal(
+    expiryDateFromConfig({ expiryValue: 1, expiryUnit: "DAYS" }, start).toISOString(),
+    "2026-03-09T23:59:59.999Z",
+  );
+  assert.equal(
+    expiryDateFromConfig({ expiryValue: 2, expiryUnit: "DAYS" }, start).toISOString(),
+    "2026-03-10T23:59:59.999Z",
+  );
+});
+
+test("expiry duration supports elapsed hours and weeks", () => {
   const start = new Date("2026-03-08T01:30:00.000Z");
   assert.equal(
     expiryDateFromConfig({ expiryValue: 12, expiryUnit: "HOURS" }, start).toISOString(),
     "2026-03-08T13:30:00.000Z",
-  );
-  assert.equal(
-    expiryDateFromConfig({ expiryValue: 2, expiryUnit: "DAYS" }, start).toISOString(),
-    "2026-03-10T01:30:00.000Z",
   );
   assert.equal(
     expiryDateFromConfig({ expiryValue: 1, expiryUnit: "WEEKS" }, start).toISOString(),
@@ -270,5 +291,6 @@ test("scratch page includes reveal interaction and reward CTAs", () => {
   assert.match(html, /Tap to reveal/);
   assert.match(html, /Apply Now/);
   assert.match(html, /Shop Now/);
+  assert.match(html, /Expires \(UTC\)/);
   assert.match(html, /canvas-confetti/);
 });

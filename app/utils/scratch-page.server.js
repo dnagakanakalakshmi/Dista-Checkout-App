@@ -28,7 +28,7 @@ function show(s){
   if(s.state==='processing'){result.textContent='Your reward is being prepared…';setTimeout(reveal,1200);return;}
   if(s.state==='revealed'){
     const destination=s.type!=='FREE_SHIPPING'&&s.collectionHandle?'/collections/'+encodeURIComponent(s.collectionHandle):'/';
-    result.textContent=s.label+(s.code?'\\nCode: '+s.code:'')+(s.expiresAt?'\\nExpires: '+new Date(s.expiresAt).toLocaleString():'');
+    result.textContent=s.label+(s.code?'\\nCode: '+s.code:'')+(s.expiresAt?'\\nExpires (UTC): '+new Date(s.expiresAt).toLocaleString(undefined,{timeZone:'UTC',timeZoneName:'short'}):'');
     if(s.code){const a=document.createElement('a');a.href='/discount/'+encodeURIComponent(s.code)+'?redirect='+encodeURIComponent(destination);a.textContent='Apply Now';actions.append(a);}
     const shop=document.createElement('a');shop.href=destination;shop.textContent='Shop Now';actions.append(shop);
     if(window.confetti)confetti({particleCount:120,spread:70});

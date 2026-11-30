@@ -511,7 +511,7 @@ export default function ScratchAdmin() {
                   <Text as="p" variant="bodyMd">
                     Each reward has its own rules. Weight sets its relative chance among eligible rewards—for example,
                     weight 20 is twice as likely as weight 10. Minimum order and Customer segments set eligibility,
-                    Expiry sets how long it stays valid after it is revealed, Max issued limits a prize, and Active turns
+                    Expiry sets how long it stays valid after it is issued, Max issued limits a prize, and Active turns
                     it on or off.
                   </Text>
                   <Text as="p" variant="bodySm" tone="subdued">
@@ -929,7 +929,7 @@ function RewardForm({ reward, segments, currencyCode, onChange, onSave, onCancel
             Card validity
           </Text>
           <Text as="p" variant="bodySm" tone="subdued">
-            How long the reward stays valid after the customer reveals it.
+            Validity starts when the scratch card is issued, not when it is revealed.
           </Text>
           <FormLayout.Group condensed>
             <TextField

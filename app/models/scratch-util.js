@@ -116,7 +116,10 @@ export function expiryDateFromConfig(config = {}, start = new Date()) {
   const value = Number(config.expiryValue ?? config.expiryHours ?? 48);
   const unit = EXPIRY_UNITS.includes(config.expiryUnit) ? config.expiryUnit : "HOURS";
   const expiresAt = new Date(start);
-  if (unit === "MONTHS") {
+  if (unit === "DAYS") {
+    expiresAt.setUTCDate(expiresAt.getUTCDate() + value);
+    expiresAt.setUTCHours(23, 59, 59, 999);
+  } else if (unit === "MONTHS") {
     const day = expiresAt.getUTCDate();
     expiresAt.setUTCDate(1);
     expiresAt.setUTCMonth(expiresAt.getUTCMonth() + value);
@@ -129,6 +132,13 @@ export function expiryDateFromConfig(config = {}, start = new Date()) {
     expiresAt.setTime(expiresAt.getTime() + value * multiplier);
   }
   return expiresAt;
+}
+
+export function expiryForIssuedCard(card) {
+  if (card?.status !== "ISSUED") return null;
+  if (card.expiresAt) return card.expiresAt;
+  if (!card.issuedAt || !card.rewardTemplate) return null;
+  return expiryDateFromConfig(card.rewardTemplate, card.issuedAt);
 }
 
 export function resultFor(card) {
@@ -144,7 +154,7 @@ export function resultFor(card) {
     value: template?.value,
   };
   if (card.status === "ISSUED") {
-    const expiresAt = card.expiresAt || null;
+    const expiresAt = expiryForIssuedCard(card);
     const isExpired = expiresAt && new Date(expiresAt) <= new Date();
     return {
       state: isExpired ? "expired" : "issued",

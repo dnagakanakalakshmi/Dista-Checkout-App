@@ -5,6 +5,7 @@ import { eligibleRewards, pickReward } from "./pick-reward.js";
 import { signToken, verifyToken } from "./scratch-token.js";
 import {
   expiryDateFromConfig,
+  expiryForIssuedCard,
   SCRATCH_REWARD_TYPES,
   hasIssueCap,
   customerIdFromViewer,
@@ -23,6 +24,17 @@ export { signToken, verifyToken } from "./scratch-token.js";
 export { resultFor } from "./scratch-util.js";
 
 const isUniqueError = (error) => error?.code === "P2002";
+
+async function ensureIssuedExpiry(card) {
+  if (card?.status !== "ISSUED" || card.expiresAt) return card;
+  const expiresAt = expiryForIssuedCard(card);
+  if (!expiresAt) return card;
+  await db.scratchCard.updateMany({
+    where: { id: card.id, status: "ISSUED", expiresAt: null },
+    data: { expiresAt },
+  });
+  return { ...card, expiresAt };
+}
 
 function debugScratch(message, details) {
   if (process.env.SCRATCH_DEBUG === "true") console.info(message, details);
@@ -319,7 +331,7 @@ async function issueCardForOrderInternal(shop, orderPayload) {
           shop,
           ...orderData,
           issuedAt,
-          expiresAt: null,
+          expiresAt: expiryDateFromConfig(reward, issuedAt),
           rewardTemplateId: reward.id,
         },
         include: { rewardTemplate: true },
@@ -456,6 +468,7 @@ export async function getCardForStorefront({ shop, orderId, viewerSub }) {
   if (!viewer && Date.now() - new Date(card.issuedAt).getTime() > 30 * 60 * 1000) {
     return null;
   }
+  card = await ensureIssuedExpiry(card);
   if (
     ["ISSUED", "REVEALED"].includes(card.status)
     && card.expiresAt
@@ -597,6 +610,7 @@ export async function getCustomerScratchRewards(shop, customerId) {
     include: { rewardTemplate: true },
     orderBy: { issuedAt: "desc" },
   });
+  cards = await Promise.all(cards.map(ensureIssuedExpiry));
   const expiredCards = await reconcileExpiredScratchCards(shop, cards);
   const expiredIds = new Set(expiredCards.map((card) => card.id));
   cards = cards.map((card) =>
@@ -671,9 +685,10 @@ export async function revealCard(token, viewerSub, expectedShop) {
     return { state: "invalid" };
   }
 
+  card = await ensureIssuedExpiry(card);
   if (card.status !== "ISSUED") return resultFor(card);
   const revealedAt = new Date();
-  const expiresAt = card.expiresAt || expiryDateFromConfig(card.rewardTemplate, revealedAt);
+  const expiresAt = card.expiresAt || expiryDateFromConfig(card.rewardTemplate, card.issuedAt);
   if (expiresAt <= revealedAt) {
     await db.scratchCard.updateMany({
       where: { id, status: "ISSUED" },
