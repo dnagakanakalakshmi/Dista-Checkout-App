@@ -1,8 +1,10 @@
 import crypto from "node:crypto";
+import { SCRATCH_REWARD_TYPES } from "./scratch-util.js";
 
 export function eligibleRewards(templates, orderTotal) {
   return templates.filter(
     (template) =>
+      SCRATCH_REWARD_TYPES.includes(template.type) &&
       template.active &&
       template.weight > 0 &&
       orderTotal >= template.minOrderValue &&

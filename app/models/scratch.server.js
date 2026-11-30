@@ -6,6 +6,7 @@ import { signToken, verifyToken } from "./scratch-token.js";
 import { DEFAULT_SCRATCH_REWARDS, defaultRewardId } from "./scratch-defaults.js";
 import {
   expiryDateFromConfig,
+  SCRATCH_REWARD_TYPES,
   hasIssueCap,
   customerIdFromViewer,
   customerIdLookupValues,
@@ -130,7 +131,9 @@ async function issueCardForOrderInternal(shop, orderPayload) {
 
   await ensureScratchSetup(shop, false);
 
-  const activeRewards = await db.rewardTemplate.findMany({ where: { shop, active: true } });
+  const activeRewards = await db.rewardTemplate.findMany({
+    where: { shop, active: true, type: { in: SCRATCH_REWARD_TYPES } },
+  });
   const rewardEvaluations =
     process.env.SCRATCH_DEBUG === "true"
       ? activeRewards.map((reward) => ({
@@ -655,7 +658,9 @@ async function createDiscount(shop, card, reward, expiresAt) {
               reward.type === "PERCENT"
                 ? { percentage: reward.value / 100 }
                 : { discountAmount: { amount: reward.value, appliesOnEachItem: false } },
-            items: { all: true },
+            items: reward.collectionId
+              ? { collections: { add: [reward.collectionId] } }
+              : { all: true },
           },
         };
   const response = await admin.graphql(mutation, { variables: { input } });

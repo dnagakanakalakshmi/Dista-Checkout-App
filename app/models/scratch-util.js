@@ -98,6 +98,8 @@ export function hasIssueCap(reward) {
   return Number.isFinite(Number(reward?.maxIssued)) && Number(reward.maxIssued) > 0;
 }
 
+export const SCRATCH_REWARD_TYPES = ["PERCENT", "FIXED", "FREE_SHIPPING"];
+
 export function matchesRewardSegments(reward, customerSegmentIds = []) {
   const rewardSegmentIds = Array.isArray(reward?.segmentIds) ? reward.segmentIds : [];
   const customerSegments =
@@ -115,11 +117,13 @@ export function expiryDateFromConfig(config = {}, start = new Date()) {
   const unit = EXPIRY_UNITS.includes(config.expiryUnit) ? config.expiryUnit : "HOURS";
   const expiresAt = new Date(start);
   if (unit === "MONTHS") {
-    const day = expiresAt.getDate();
-    expiresAt.setDate(1);
-    expiresAt.setMonth(expiresAt.getMonth() + value);
-    const lastDay = new Date(expiresAt.getFullYear(), expiresAt.getMonth() + 1, 0).getDate();
-    expiresAt.setDate(Math.min(day, lastDay));
+    const day = expiresAt.getUTCDate();
+    expiresAt.setUTCDate(1);
+    expiresAt.setUTCMonth(expiresAt.getUTCMonth() + value);
+    const lastDay = new Date(
+      Date.UTC(expiresAt.getUTCFullYear(), expiresAt.getUTCMonth() + 1, 0),
+    ).getUTCDate();
+    expiresAt.setUTCDate(Math.min(day, lastDay));
   } else {
     const multiplier = { HOURS: 3600000, DAYS: 86400000, WEEKS: 7 * 86400000 }[unit];
     expiresAt.setTime(expiresAt.getTime() + value * multiplier);

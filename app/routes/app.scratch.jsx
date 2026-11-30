@@ -15,6 +15,7 @@ import {
   Modal,
   Page,
   Select,
+  Tabs,
   Text,
   TextField,
 } from "@shopify/polaris";
@@ -22,9 +23,14 @@ import { TitleBar, useAppBridge } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
 import { ensureScratchSetup } from "../models/scratch.server";
-import { idOf } from "../models/scratch-util.js";
+import { idOf, SCRATCH_REWARD_TYPES } from "../models/scratch-util.js";
 
-const types = ["PERCENT", "FIXED", "FREE_SHIPPING", "WALLET", "POINTS"];
+const types = SCRATCH_REWARD_TYPES;
+const typeLabels = {
+  PERCENT: "Percent",
+  FIXED: "Fixed",
+  FREE_SHIPPING: "Free shipping",
+};
 const expiryUnits = ["HOURS", "DAYS", "WEEKS", "MONTHS"];
 const emptyReward = {
   label: "",
@@ -102,6 +108,9 @@ export const loader = async ({ request }) => {
     }),
     db.scratchCard.count({ where: { shop, status: "VOID" } }),
   ]);
+  const unsupportedActiveRewardCount = rewardRecords.filter(
+    (reward) => reward.active && !reward.deletedAt && !types.includes(reward.type),
+  ).length;
   const cardsWithCustomers = await db.scratchCard.findMany({
     where: { shop, customerId: { not: null } },
     select: { customerId: true, status: true, issuedAt: true, expiresAt: true },
@@ -186,6 +195,7 @@ export const loader = async ({ request }) => {
     currencyCode,
     segments: segmentsPayload.data?.segments?.nodes || [],
     stats: { totalCards, revealed, expired, voided, customers: customerActivity.length },
+    unsupportedActiveRewardCount,
     customerActivity,
   });
 };
@@ -250,7 +260,10 @@ export const action = async ({ request }) => {
     if (typeof reward.label !== "string" || !reward.label.trim()) {
       return json({ ok: false, error: "Reward label is required." }, { status: 400 });
     }
-    const value = Number(reward.value);
+    const valueMissing =
+      reward.type !== "FREE_SHIPPING" &&
+      (reward.value == null || String(reward.value).trim() === "");
+    const value = reward.type === "FREE_SHIPPING" ? 0 : Number(reward.value);
     const weight = Number(reward.weight);
     const minOrderValue = Number(reward.minOrderValue);
     const expiryValue = Number(reward.expiryValue);
@@ -269,9 +282,18 @@ export const action = async ({ request }) => {
       if (!image.ok) return json(image, { status: image.status });
       imageUrl = image.imageUrl;
     }
-    const collectionId = typeof reward.collectionId === "string" ? reward.collectionId.trim() : "";
-    const collectionHandle = typeof reward.collectionHandle === "string" ? reward.collectionHandle.trim() : "";
-    const collectionTitle = typeof reward.collectionTitle === "string" ? reward.collectionTitle.trim() : "";
+    const collectionId =
+      reward.type !== "FREE_SHIPPING" && typeof reward.collectionId === "string"
+        ? reward.collectionId.trim()
+        : "";
+    const collectionHandle =
+      reward.type !== "FREE_SHIPPING" && typeof reward.collectionHandle === "string"
+        ? reward.collectionHandle.trim()
+        : "";
+    const collectionTitle =
+      reward.type !== "FREE_SHIPPING" && typeof reward.collectionTitle === "string"
+        ? reward.collectionTitle.trim()
+        : "";
     const hasCollection = Boolean(collectionId || collectionHandle || collectionTitle);
     const validCollection =
       !hasCollection ||
@@ -295,9 +317,11 @@ export const action = async ({ request }) => {
       imageUrl.length > 2048 ||
       !validImageUrl ||
       !validCollection ||
-      !types.includes(reward.type) ||
+      (!types.includes(reward.type) && reward.active) ||
+      valueMissing ||
       !Number.isFinite(value) ||
       value < 0 ||
+      (reward.type === "PERCENT" && value > 100) ||
       !Number.isInteger(weight) ||
       weight < 0 ||
       !Number.isFinite(minOrderValue) ||
@@ -357,6 +381,7 @@ const unitLabel = (value, unit) => {
 export default function ScratchAdmin() {
   const data = useLoaderData();
   const fetcher = useFetcher();
+  const [selectedTab, setSelectedTab] = useState(0);
   const [draft, setDraft] = useState(null);
   const [deleteCandidate, setDeleteCandidate] = useState(null);
   const [customerSearch, setCustomerSearch] = useState("");
@@ -379,7 +404,7 @@ export default function ScratchAdmin() {
   const rows = data.rewards.map((reward) => [
     reward.label,
     reward.category || "Other Scratch Cards",
-    reward.type,
+    typeLabels[reward.type] || `${reward.type} (legacy)`,
     String(reward.value),
     String(reward.minOrderValue),
     reward.segmentIds?.length
@@ -388,7 +413,11 @@ export default function ScratchAdmin() {
           .join(", ")
       : "All customers",
     unitLabel(reward.expiryValue ?? 48, reward.expiryUnit),
-    reward.active ? "Yes" : "No",
+    reward.active
+      ? types.includes(reward.type)
+        ? "Yes"
+        : "Unavailable — legacy type"
+      : "No",
     <InlineStack key={reward.id} gap="200">
       <Button
         disabled={saving}
@@ -425,6 +454,10 @@ export default function ScratchAdmin() {
     { label: "Voided", value: data.stats.voided },
     { label: "Customers", value: data.stats.customers },
   ];
+  const tabs = [
+    { id: "scratch-rewards", content: "Rewards" },
+    { id: "scratch-performance", content: "Performance & customers" },
+  ];
   const normalizedCustomerSearch = customerSearch.trim().toLowerCase();
   const customerRows = data.customerActivity
     .filter((customer) =>
@@ -454,129 +487,142 @@ export default function ScratchAdmin() {
         </Banner>
         {error ? <Banner tone="critical">{error}</Banner> : null}
         {notice ? <Banner tone="success">{notice}</Banner> : null}
-        <Card>
-          <BlockStack gap="400">
-            <Text as="h2" variant="headingMd">
-              Performance overview
-            </Text>
-            <InlineGrid columns={{ xs: 2, sm: 4 }} gap="300">
-              {metrics.map((metric) => (
-                <Card key={metric.label}>
-                  <BlockStack gap="200">
-                    <Text as="p" variant="bodySm" tone="subdued">
-                      {metric.label}
+        {data.unsupportedActiveRewardCount ? (
+          <Banner tone="warning">
+            {data.unsupportedActiveRewardCount} active legacy reward
+            {data.unsupportedActiveRewardCount === 1 ? " is" : "s are"} unavailable for new cards. Edit each
+            reward to use Percent, Fixed, or Free shipping, or deactivate it.
+          </Banner>
+        ) : null}
+        <Tabs tabs={tabs} selected={selectedTab} onSelect={setSelectedTab} />
+        {selectedTab === 0 ? (
+          <Layout>
+            <Layout.Section>
+              <Card>
+                <BlockStack gap="400">
+                  <InlineStack align="space-between">
+                    <Text as="h2" variant="headingMd">
+                      Rewards — what customers can win
                     </Text>
-                    <Text as="p" variant="headingLg">
-                      {metric.value}
-                    </Text>
-                  </BlockStack>
-                </Card>
-              ))}
-            </InlineGrid>
-          </BlockStack>
-        </Card>
-        <Layout>
-          <Layout.Section>
+                    <Button disabled={saving} onClick={() => setDraft({ ...emptyReward })}>
+                      Add reward
+                    </Button>
+                  </InlineStack>
+                  <Text as="p" variant="bodyMd">
+                    Each reward has its own rules. Weight sets its relative chance among eligible rewards—for example,
+                    weight 20 is twice as likely as weight 10. Minimum order and Customer segments set eligibility,
+                    Expiry sets how long it stays valid after it is revealed, Max issued limits a prize, and Active turns
+                    it on or off.
+                  </Text>
+                  <Text as="p" variant="bodySm" tone="subdued">
+                    The odds shown are a reference across all active rewards; actual odds vary based on order eligibility.
+                  </Text>
+                  <Text as="p" variant="bodySm" tone="subdued">
+                    Minimum order values are in your store currency ({data.currencyCode}). Shopify converts orders paid
+                    in other currencies to your store currency before checking eligibility.
+                  </Text>
+                  {draft ? (
+                    <RewardForm
+                      reward={draft}
+                      segments={data.segments}
+                      currencyCode={data.currencyCode}
+                      onChange={setDraft}
+                      onSave={() => submit("saveReward", { reward: draft })}
+                      onCancel={() => setDraft(null)}
+                      saving={saving}
+                    />
+                  ) : null}
+                  <DataTable
+                    columnContentTypes={["text", "text", "text", "numeric", "numeric", "text", "text", "text", "text"]}
+                    headings={["Label", "Account category", "Type", "Value", `Min order (${data.currencyCode})`, "Customer segments", "Expiry", "Active", ""]}
+                    rows={rows}
+                    hideScrollIndicator
+                  />
+                </BlockStack>
+              </Card>
+            </Layout.Section>
+          </Layout>
+        ) : (
+          <>
             <Card>
               <BlockStack gap="400">
-                <InlineStack align="space-between">
-                  <Text as="h2" variant="headingMd">
-                    Rewards — what customers can win
-                  </Text>
-                  <Button disabled={saving} onClick={() => setDraft({ ...emptyReward })}>
-                    Add reward
-                  </Button>
-                </InlineStack>
-                <Text as="p" variant="bodyMd">
-                  Each reward has its own rules. Weight sets its relative chance among eligible rewards—for example,
-                  weight 20 is twice as likely as weight 10. Minimum order and Customer segments set eligibility,
-                  Expiry sets how long it stays valid after it is revealed, Max issued limits a prize, and Active turns
-                  it on or off.
+                <Text as="h2" variant="headingMd">
+                  Performance overview
                 </Text>
-                <Text as="p" variant="bodySm" tone="subdued">
-                  The odds shown are a reference across all active rewards; actual odds vary based on order eligibility.
-                </Text>
-                <Text as="p" variant="bodySm" tone="subdued">
-                  Minimum order values are in your store currency ({data.currencyCode}). Shopify converts orders paid
-                  in other currencies to your store currency before checking eligibility.
-                </Text>
-                {draft ? (
-                  <RewardForm
-                    reward={draft}
-                    segments={data.segments}
-                    currencyCode={data.currencyCode}
-                    onChange={setDraft}
-                    onSave={() => submit("saveReward", { reward: draft })}
-                    onCancel={() => setDraft(null)}
-                    saving={saving}
-                  />
-                ) : null}
-                <DataTable
-                  columnContentTypes={["text", "text", "text", "numeric", "numeric", "text", "text", "text", "text"]}
-                  headings={["Label", "Account category", "Type", "Value", `Min order (${data.currencyCode})`, "Customer segments", "Expiry", "Active", ""]}
-                  rows={rows}
-                  hideScrollIndicator
-                />
+                <InlineGrid columns={{ xs: 2, sm: 4 }} gap="300">
+                  {metrics.map((metric) => (
+                    <Card key={metric.label}>
+                      <BlockStack gap="200">
+                        <Text as="p" variant="bodySm" tone="subdued">
+                          {metric.label}
+                        </Text>
+                        <Text as="p" variant="headingLg">
+                          {metric.value}
+                        </Text>
+                      </BlockStack>
+                    </Card>
+                  ))}
+                </InlineGrid>
               </BlockStack>
             </Card>
-          </Layout.Section>
-        </Layout>
-        <Card>
-          <BlockStack gap="400">
-            <InlineStack align="space-between" blockAlign="center">
-              <BlockStack gap="100">
-                <Text as="h2" variant="headingMd">
-                  Customer activity
-                </Text>
-                <Text as="p" variant="bodySm" tone="subdued">
-                  Scratch-card activity for customers linked to a Shopify customer profile.
-                </Text>
+            <Card>
+              <BlockStack gap="400">
+                <InlineStack align="space-between" blockAlign="center">
+                  <BlockStack gap="100">
+                    <Text as="h2" variant="headingMd">
+                      Customer activity
+                    </Text>
+                    <Text as="p" variant="bodySm" tone="subdued">
+                      Scratch-card activity for customers linked to a Shopify customer profile.
+                    </Text>
+                  </BlockStack>
+                  <TextField
+                    label="Search customers"
+                    labelHidden
+                    placeholder="Search name, email, or customer ID"
+                    value={customerSearch}
+                    onChange={setCustomerSearch}
+                    autoComplete="off"
+                  />
+                </InlineStack>
+                {customerRows.length ? (
+                  <DataTable
+                    columnContentTypes={[
+                      "text",
+                      "text",
+                      "numeric",
+                      "numeric",
+                      "numeric",
+                      "numeric",
+                      "numeric",
+                      "numeric",
+                      "text",
+                    ]}
+                    headings={[
+                      "Customer",
+                      "Email",
+                      "Cards",
+                      "Issued",
+                      "Revealed",
+                      "Redeemed",
+                      "Expired",
+                      "Voided",
+                      "Last issued",
+                    ]}
+                    rows={customerRows}
+                    hideScrollIndicator
+                  />
+                ) : (
+                  <Text as="p" variant="bodyMd" tone="subdued">
+                    {data.customerActivity.length
+                      ? "No customers match your search."
+                      : "No customer-linked scratch cards yet."}
+                  </Text>
+                )}
               </BlockStack>
-              <TextField
-                label="Search customers"
-                labelHidden
-                placeholder="Search name, email, or customer ID"
-                value={customerSearch}
-                onChange={setCustomerSearch}
-                autoComplete="off"
-              />
-            </InlineStack>
-            {customerRows.length ? (
-              <DataTable
-                columnContentTypes={[
-                  "text",
-                  "text",
-                  "numeric",
-                  "numeric",
-                  "numeric",
-                  "numeric",
-                  "numeric",
-                  "numeric",
-                  "text",
-                ]}
-                headings={[
-                  "Customer",
-                  "Email",
-                  "Cards",
-                  "Issued",
-                  "Revealed",
-                  "Redeemed",
-                  "Expired",
-                  "Voided",
-                  "Last issued",
-                ]}
-                rows={customerRows}
-                hideScrollIndicator
-              />
-            ) : (
-              <Text as="p" variant="bodyMd" tone="subdued">
-                {data.customerActivity.length
-                  ? "No customers match your search."
-                  : "No customer-linked scratch cards yet."}
-              </Text>
-            )}
-          </BlockStack>
-        </Card>
+            </Card>
+          </>
+        )}
       </BlockStack>
       <Modal
         open={Boolean(deleteCandidate)}
@@ -743,44 +789,71 @@ function RewardForm({ reward, segments, currencyCode, onChange, onSave, onCancel
               <Text as="span" variant="bodySm" tone="subdued">No image selected</Text>
             )}
           </InlineStack>
-          <Text as="h3" variant="headingSm">
-            Buy Now destination
-          </Text>
-          <Text as="p" variant="bodySm" tone="subdued">
-            After applying the discount code, send customers to this collection. Leave it empty to send them to the
-            storefront home page.
-          </Text>
-          <InlineStack gap="200" blockAlign="center">
-            <Button onClick={pickCollection}>Select collection</Button>
-            {reward.collectionTitle ? (
-              <>
-                <Text as="span" variant="bodySm">{reward.collectionTitle}</Text>
-                <Button
-                  variant="plain"
-                  onClick={() =>
-                    onChange({ ...reward, collectionId: "", collectionHandle: "", collectionTitle: "" })
-                  }
-                >
-                  Clear
-                </Button>
-              </>
-            ) : (
-              <Text as="span" variant="bodySm" tone="subdued">No collection selected</Text>
-            )}
-          </InlineStack>
+          {reward.type === "FREE_SHIPPING" ? (
+            <Text as="p" variant="bodySm" tone="subdued">
+              Shop Now will send customers to your storefront home page.
+            </Text>
+          ) : (
+            <>
+              <Text as="h3" variant="headingSm">
+                Discount collection and destination
+              </Text>
+              <Text as="p" variant="bodySm" tone="subdued">
+                Percent and fixed discounts apply only to this collection, or all products if none is selected. After
+                applying, customers are sent here; leave it empty to send them to the storefront home page.
+              </Text>
+              <InlineStack gap="200" blockAlign="center">
+                <Button onClick={pickCollection}>Select collection</Button>
+                {reward.collectionTitle ? (
+                  <>
+                    <Text as="span" variant="bodySm">{reward.collectionTitle}</Text>
+                    <Button
+                      variant="plain"
+                      onClick={() =>
+                        onChange({ ...reward, collectionId: "", collectionHandle: "", collectionTitle: "" })
+                      }
+                    >
+                      Clear
+                    </Button>
+                  </>
+                ) : (
+                  <Text as="span" variant="bodySm" tone="subdued">No collection selected</Text>
+                )}
+              </InlineStack>
+            </>
+          )}
           <Select
             label="Type"
-            options={types.map((value) => ({ label: value, value }))}
+            options={types.map((value) => ({ label: typeLabels[value], value }))}
             value={reward.type}
-            onChange={(value) => set("type", value)}
+            onChange={(value) =>
+              value === "FREE_SHIPPING"
+                ? onChange({
+                    ...reward,
+                    type: value,
+                    collectionId: "",
+                    collectionHandle: "",
+                    collectionTitle: "",
+                  })
+                : set("type", value)
+            }
           />
-          <TextField
-            label="Value"
-            type="number"
-            value={String(reward.value)}
-            onChange={(value) => set("value", value)}
-            autoComplete="off"
-          />
+          {reward.type === "FREE_SHIPPING" ? (
+            <Text as="p" variant="bodySm" tone="subdued">
+              Free shipping rewards do not need a value.
+            </Text>
+          ) : (
+            <TextField
+              label="Value"
+              type="number"
+              value={String(reward.value)}
+              onChange={(value) => set("value", value)}
+              autoComplete="off"
+              required
+              min={0}
+              max={reward.type === "PERCENT" ? 100 : undefined}
+            />
+          )}
           <TextField
             label="Win chance weight"
             type="number"

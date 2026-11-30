@@ -22,9 +22,9 @@ import { scratchPage } from "../app/utils/scratch-page.server.js";
 
 test("pickReward follows weights and eligibility", () => {
   const rewards = [
-    { id: "a", active: true, weight: 50, minOrderValue: 0 },
-    { id: "b", active: true, weight: 30, minOrderValue: 0 },
-    { id: "c", active: true, weight: 20, minOrderValue: 100 },
+    { id: "a", type: "PERCENT", active: true, weight: 50, minOrderValue: 0 },
+    { id: "b", type: "PERCENT", active: true, weight: 30, minOrderValue: 0 },
+    { id: "c", type: "PERCENT", active: true, weight: 20, minOrderValue: 100 },
   ];
   const low = new Set(Array.from({ length: 500 }, () => pickReward(rewards, 0).id));
   assert.deepEqual([...low].sort(), ["a", "b"]);
@@ -37,15 +37,18 @@ test("pickReward follows weights and eligibility", () => {
 
 test("eligible rewards include the exact minimum and exclude inactive or zero-weight rewards", () => {
   const rewards = [
-    { id: "minimum", active: true, weight: 1, minOrderValue: 1000 },
-    { id: "below-minimum", active: true, weight: 1, minOrderValue: 1000.01 },
-    { id: "inactive", active: false, weight: 1, minOrderValue: 0 },
-    { id: "zero-weight", active: true, weight: 0, minOrderValue: 0 },
-    { id: "cap-reached", active: true, weight: 1, minOrderValue: 0, maxIssued: 1, issuedCount: 1 },
+    { id: "minimum", type: "PERCENT", active: true, weight: 1, minOrderValue: 1000 },
+    { id: "below-minimum", type: "PERCENT", active: true, weight: 1, minOrderValue: 1000.01 },
+    { id: "inactive", type: "PERCENT", active: false, weight: 1, minOrderValue: 0 },
+    { id: "zero-weight", type: "PERCENT", active: true, weight: 0, minOrderValue: 0 },
+    { id: "cap-reached", type: "PERCENT", active: true, weight: 1, minOrderValue: 0, maxIssued: 1, issuedCount: 1 },
+    { id: "below-cap", type: "FIXED", active: true, weight: 1, minOrderValue: 0, maxIssued: 2, issuedCount: 1 },
+    { id: "free-shipping", type: "FREE_SHIPPING", active: true, weight: 1, minOrderValue: 0 },
+    { id: "legacy", type: "POINTS", active: true, weight: 1, minOrderValue: 0 },
   ];
   assert.deepEqual(
     eligibleRewards(rewards, 1000).map((reward) => reward.id),
-    ["minimum"],
+    ["minimum", "below-cap", "free-shipping"],
   );
 });
 
@@ -187,6 +190,22 @@ test("expiry duration supports calendar months", () => {
   assert.equal(
     expiryDateFromConfig({ expiryValue: 1, expiryUnit: "MONTHS" }, start).toISOString(),
     "2026-02-28T12:00:00.000Z",
+  );
+});
+
+test("expiry duration supports elapsed hours, days, and weeks", () => {
+  const start = new Date("2026-03-08T01:30:00.000Z");
+  assert.equal(
+    expiryDateFromConfig({ expiryValue: 12, expiryUnit: "HOURS" }, start).toISOString(),
+    "2026-03-08T13:30:00.000Z",
+  );
+  assert.equal(
+    expiryDateFromConfig({ expiryValue: 2, expiryUnit: "DAYS" }, start).toISOString(),
+    "2026-03-10T01:30:00.000Z",
+  );
+  assert.equal(
+    expiryDateFromConfig({ expiryValue: 1, expiryUnit: "WEEKS" }, start).toISOString(),
+    "2026-03-15T01:30:00.000Z",
   );
 });
 
