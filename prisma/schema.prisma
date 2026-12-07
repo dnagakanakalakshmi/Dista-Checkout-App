@@ -60,6 +60,8 @@ model RewardTemplate {
   value            Float
   weight           Int
   minOrderValue    Float        @default(0)
+  minimumCouponValue Float      @default(0)
+  maximumCouponValue Float      @default(0)
   expiryValue Int    @default(48)
   expiryUnit  String @default("HOURS")
   segmentIds    String[]     @default([])

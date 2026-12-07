@@ -17,6 +17,7 @@ import {
   orderPayloadFromAdmin,
   resultFor,
   scratchDiscountCodesFromOrder,
+  scratchDiscountFunctionConfig,
   shopFromDest,
 } from "./scratch-util.js";
 
@@ -628,46 +629,62 @@ async function createDiscount(shop, card, reward, expiresAt) {
   if (["WALLET", "POINTS"].includes(reward.type)) return { code: null, id: null };
   const { admin } = await unauthenticated.admin(shop);
   const discountCode = code();
-  const customerSelection = card.customerId
+  const context = card.customerId
     ? { customers: { add: [card.customerId] } }
     : { all: true };
-  const common = {
+  const collectionIds =
+    reward.type !== "FREE_SHIPPING" && reward.collectionId ? [reward.collectionId] : [];
+  const config = scratchDiscountFunctionConfig(reward);
+  const input = {
     code: discountCode,
+    title: reward.label,
+    functionHandle: "bulk-discount-generation",
+    discountClasses: reward.type === "FREE_SHIPPING" ? ["SHIPPING"] : ["ORDER"],
     startsAt: new Date().toISOString(),
     endsAt: expiresAt.toISOString(),
     usageLimit: 1,
     appliesOncePerCustomer: true,
-    customerSelection,
+    context,
+    metafields: [
+      {
+        namespace: "$app",
+        key: "config",
+        type: "json",
+        value: JSON.stringify(config),
+      },
+      {
+        namespace: "$app",
+        key: "collection-ids",
+        type: "json",
+        value: JSON.stringify({ collectionIds }),
+      },
+    ],
   };
-  const mutation =
-    reward.type === "FREE_SHIPPING"
-      ? `mutation Create($input: DiscountCodeFreeShippingInput!) { discountCodeFreeShippingCreate(freeShippingCodeDiscount: $input) { codeDiscountNode { id } userErrors { field message } } }`
-      : `mutation Create($input: DiscountCodeBasicInput!) { discountCodeBasicCreate(basicCodeDiscount: $input) { codeDiscountNode { id } userErrors { field message } } }`;
-  const input =
-    reward.type === "FREE_SHIPPING"
-      ? { ...common, title: reward.label }
-      : {
-          ...common,
-          title: reward.label,
-          customerGets: {
-            value:
-              reward.type === "PERCENT"
-                ? { percentage: reward.value / 100 }
-                : { discountAmount: { amount: reward.value, appliesOnEachItem: false } },
-            items: reward.collectionId
-              ? { collections: { add: [reward.collectionId] } }
-              : { all: true },
-          },
-        };
-  const response = await admin.graphql(mutation, { variables: { input } });
+  const response = await admin.graphql(
+    `#graphql
+    mutation CreateScratchDiscount($codeAppDiscount: DiscountCodeAppInput!) {
+      discountCodeAppCreate(codeAppDiscount: $codeAppDiscount) {
+        codeAppDiscount {
+          discountId
+        }
+        userErrors {
+          field
+          message
+        }
+      }
+    }`,
+    { variables: { codeAppDiscount: input } },
+  );
   const data = await response.json();
-  const payload = data.data?.discountCodeBasicCreate || data.data?.discountCodeFreeShippingCreate;
+  const payload = data.data?.discountCodeAppCreate;
   if (data.errors?.length || payload?.userErrors?.length) {
     throw new Error(
       payload?.userErrors?.map((item) => item.message).join(", ") || "Unable to create discount",
     );
   }
-  return { code: discountCode, id: payload.codeDiscountNode.id };
+  const id = payload?.codeAppDiscount?.discountId;
+  if (!id) throw new Error("Shopify did not return the created scratch discount.");
+  return { code: discountCode, id };
 }
 
 export async function revealCard(token, viewerSub, expectedShop) {

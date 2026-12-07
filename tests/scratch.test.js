@@ -13,6 +13,7 @@ import {
   orderTotalInShopCurrency,
   orderPayloadFromAdmin,
   resultFor,
+  scratchDiscountFunctionConfig,
   scratchDiscountCodesFromOrder,
   shopFromDest,
   shopFromSessionToken,
@@ -117,6 +118,36 @@ test("redemption lookup only considers scratch-card discount codes", () => {
     ["SCR-A1B2", "SCR-C3D4"],
   );
   assert.deepEqual(scratchDiscountCodesFromOrder({ discount_codes: ["summer10"] }), []);
+});
+
+test("scratch coupon values become function eligibility rules scoped to its collection", () => {
+  assert.deepEqual(
+    scratchDiscountFunctionConfig({
+      type: "PERCENT",
+      value: 15,
+      label: "15% off",
+      collectionId: "gid://shopify/Collection/12",
+      collectionTitle: "Summer",
+      minimumCouponValue: 50,
+      maximumCouponValue: 250,
+    }),
+    {
+      discounts: [
+        {
+          title: "15% off",
+          discountType: "percentage",
+          discountValue: 15,
+          maxDiscountAmount: 0,
+          appliesTo: {
+            mode: "collections",
+            resources: [{ id: "gid://shopify/Collection/12", title: "Summer" }],
+          },
+          minimumRequirement: { mode: "amount", value: 50 },
+          maximumRequirement: { mode: "amount", value: 250 },
+        },
+      ],
+    },
+  );
 });
 
 test("resultFor never re-issues a revealed or void card", () => {

@@ -45,6 +45,8 @@ const emptyReward = {
   value: "10",
   weight: "10",
   minOrderValue: "0",
+  minimumCouponValue: "",
+  maximumCouponValue: "",
   maxIssued: "",
   expiryValue: "48",
   expiryUnit: "HOURS",
@@ -266,6 +268,14 @@ export const action = async ({ request }) => {
     const value = reward.type === "FREE_SHIPPING" ? 0 : Number(reward.value);
     const weight = Number(reward.weight);
     const minOrderValue = Number(reward.minOrderValue);
+    const minimumCouponValue =
+      reward.minimumCouponValue === "" || reward.minimumCouponValue == null
+        ? 0
+        : Number(reward.minimumCouponValue);
+    const maximumCouponValue =
+      reward.maximumCouponValue === "" || reward.maximumCouponValue == null
+        ? 0
+        : Number(reward.maximumCouponValue);
     const expiryValue = Number(reward.expiryValue);
     const segmentIds = reward.segmentIds ?? [];
     const maxIssued =
@@ -326,6 +336,10 @@ export const action = async ({ request }) => {
       weight < 0 ||
       !Number.isFinite(minOrderValue) ||
       minOrderValue < 0 ||
+      !Number.isFinite(minimumCouponValue) ||
+      minimumCouponValue < 0 ||
+      !Number.isFinite(maximumCouponValue) ||
+      maximumCouponValue < 0 ||
       !Number.isInteger(expiryValue) ||
       expiryValue < 1 ||
       !expiryUnits.includes(reward.expiryUnit) ||
@@ -334,6 +348,16 @@ export const action = async ({ request }) => {
       (maxIssued !== null && (!Number.isInteger(maxIssued) || maxIssued < 1))
     ) {
       return json({ ok: false, error: "Check reward values." }, { status: 400 });
+    }
+    if (
+      maximumCouponValue > 0 &&
+      minimumCouponValue > 0 &&
+      maximumCouponValue <= minimumCouponValue
+    ) {
+      return json(
+        { ok: false, error: "Maximum coupon cart value must be greater than the minimum." },
+        { status: 400 },
+      );
     }
     const data = {
       shop,
@@ -348,6 +372,8 @@ export const action = async ({ request }) => {
       value,
       weight,
       minOrderValue,
+      minimumCouponValue,
+      maximumCouponValue,
       maxIssued,
       expiryValue,
       expiryUnit: reward.expiryUnit,
@@ -435,6 +461,8 @@ export default function ScratchAdmin() {
             value: String(reward.value),
             weight: String(reward.weight),
             minOrderValue: String(reward.minOrderValue),
+            minimumCouponValue: reward.minimumCouponValue ? String(reward.minimumCouponValue) : "",
+            maximumCouponValue: reward.maximumCouponValue ? String(reward.maximumCouponValue) : "",
             expiryValue: String(reward.expiryValue ?? 48),
             expiryUnit: reward.expiryUnit || "HOURS",
           })
@@ -865,6 +893,33 @@ function RewardForm({ reward, segments, currencyCode, onChange, onSave, onCancel
               </InlineStack>
             </>
           )}
+
+          <Text as="h3" variant="headingMd">
+            Coupon cart-value requirements
+          </Text>
+          <Text as="p" variant="bodySm" tone="subdued">
+            These values control when the generated coupon can be used. Leave either value blank for no limit.
+          </Text>
+          <FormLayout.Group condensed>
+            <TextField
+              label={`Minimum cart value (${currencyCode})`}
+              type="number"
+              value={String(reward.minimumCouponValue ?? "")}
+              onChange={(value) => set("minimumCouponValue", value)}
+              autoComplete="off"
+              min={0}
+              helpText="Leave blank for no minimum."
+            />
+            <TextField
+              label={`Maximum cart value (${currencyCode})`}
+              type="number"
+              value={String(reward.maximumCouponValue ?? "")}
+              onChange={(value) => set("maximumCouponValue", value)}
+              autoComplete="off"
+              min={0}
+              helpText="Leave blank for no maximum."
+            />
+          </FormLayout.Group>
 
           <Text as="h3" variant="headingMd">
             Issuance eligibility

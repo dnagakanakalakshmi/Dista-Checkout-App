@@ -100,6 +100,38 @@ export function hasIssueCap(reward) {
 
 export const SCRATCH_REWARD_TYPES = ["PERCENT", "FIXED", "FREE_SHIPPING"];
 
+export function scratchDiscountFunctionConfig(reward) {
+  const discountType = {
+    PERCENT: "percentage",
+    FIXED: "fixed",
+    FREE_SHIPPING: "free_shipping",
+  }[reward.type];
+  const collection = reward.type !== "FREE_SHIPPING" && reward.collectionId;
+  const minimumValue = Number(reward.minimumCouponValue) || 0;
+  const maximumValue = Number(reward.maximumCouponValue) || 0;
+
+  return {
+    discounts: [
+      {
+        title: reward.label,
+        discountType,
+        discountValue: reward.type === "FREE_SHIPPING" ? 100 : Number(reward.value),
+        maxDiscountAmount: 0,
+        appliesTo: collection
+          ? {
+              mode: "collections",
+              resources: [{ id: reward.collectionId, title: reward.collectionTitle || "" }],
+            }
+          : { mode: "all", resources: [] },
+        minimumRequirement:
+          minimumValue > 0 ? { mode: "amount", value: minimumValue } : { mode: "none", value: 0 },
+        maximumRequirement:
+          maximumValue > 0 ? { mode: "amount", value: maximumValue } : { mode: "none", value: 0 },
+      },
+    ],
+  };
+}
+
 export function matchesRewardSegments(reward, customerSegmentIds = []) {
   const rewardSegmentIds = Array.isArray(reward?.segmentIds) ? reward.segmentIds : [];
   const customerSegments =

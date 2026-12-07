@@ -17,7 +17,10 @@ export function cartDeliveryOptionsDiscountsGenerateRun(input) {
     return {operations: []};
   }
 
-  const configurations = normalizeConfigurations(input.discount.metafield?.jsonValue);
+  const presentmentCurrencyRate = parsePresentmentCurrencyRate(input.presentmentCurrencyRate);
+  const configurations = normalizeConfigurations(input.discount.metafield?.jsonValue).map(
+    (configuration) => toPresentmentCurrency(configuration, presentmentCurrencyRate),
+  );
   const shippingConfig = configurations.find(
     (configuration) =>
       configuration.discountType === 'free_shipping' ||
@@ -277,6 +280,27 @@ function normalizeMaximumRequirement(rawMaximumRequirement) {
   }
 
   return {mode, value};
+}
+
+function parsePresentmentCurrencyRate(rawRate) {
+  const rate = Number(rawRate);
+  return Number.isFinite(rate) && rate > 0 ? rate : 1;
+}
+
+function toPresentmentCurrency(configuration, rate) {
+  return {
+    ...configuration,
+    minimumRequirement: convertRequirement(configuration.minimumRequirement, rate),
+    maximumRequirement: convertRequirement(configuration.maximumRequirement, rate),
+  };
+}
+
+function convertRequirement(requirement, rate) {
+  if (!requirement || requirement.mode !== 'amount') {
+    return requirement;
+  }
+
+  return {...requirement, value: requirement.value * rate};
 }
 
 function parseMoney(value) {

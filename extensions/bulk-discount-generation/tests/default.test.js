@@ -2,6 +2,45 @@ import path from "path";
 import fs from "fs";
 import { describe, beforeAll, test, expect } from "vitest";
 import { buildFunction, getFunctionInfo, loadSchema, loadInputQuery, loadFixture, validateTestAssets, runFunction } from "@shopify/shopify-function-test-helpers";
+import { cartDeliveryOptionsDiscountsGenerateRun } from "../src/cart_delivery_options_discounts_generate_run.js";
+
+test("shipping coupon cart-value limits convert to presentment currency", () => {
+  const input = {
+    presentmentCurrencyRate: "0.5",
+    cart: {
+      deliveryGroups: [{ id: "gid://shopify/CartDeliveryGroup/1" }],
+      lines: [
+        {
+          quantity: 1,
+          cost: { subtotalAmount: { amount: "100" } },
+          merchandise: { product: { id: "gid://shopify/Product/1", inAnyCollection: false } },
+        },
+      ],
+    },
+    discount: {
+      discountClasses: ["SHIPPING"],
+      metafield: {
+        jsonValue: {
+          discounts: [
+            {
+              title: "Shipping reward",
+              discountType: "free_shipping",
+              discountValue: 100,
+              appliesTo: { mode: "all", resources: [] },
+              minimumRequirement: { mode: "amount", value: 150 },
+              maximumRequirement: { mode: "amount", value: 250 },
+            },
+          ],
+        },
+      },
+    },
+  };
+
+  expect(cartDeliveryOptionsDiscountsGenerateRun(input).operations[0].deliveryDiscountsAdd).toBeDefined();
+
+  input.discount.metafield.jsonValue.discounts[0].maximumRequirement.value = 150;
+  expect(cartDeliveryOptionsDiscountsGenerateRun(input).operations).toEqual([]);
+});
 
 describe("Default Integration Test", () => {
   let schema;
