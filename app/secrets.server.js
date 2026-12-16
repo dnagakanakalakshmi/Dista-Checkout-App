@@ -6,6 +6,7 @@ let secretsCache = null;
 const SECRET_TO_ENV = {
   shopify_api_key: "SHOPIFY_API_KEY",
   shopify_api_secret: "SHOPIFY_API_SECRET",
+  scratch_internal_secret: "SCRATCH_INTERNAL_SECRET",
   scopes: "SCOPES",
   database_url: "DATABASE_URL",
   // Add more mappings here as needed

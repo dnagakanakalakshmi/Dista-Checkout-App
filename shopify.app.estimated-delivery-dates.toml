@@ -31,6 +31,9 @@ redirect_urls = [
 ]
 
 [app_proxy]
-url = "https://dista-checkout-app.onrender.com/proxy"
+url = "https://dista-checkout-app.onrender.com"
 subpath = "scratch"
 prefix = "apps"
+
+[network_access]
+allowed_sources = ['https://dista-checkout-app.onrender.com']

@@ -352,8 +352,13 @@ This template uses [Remix](https://remix.run). The following Shopify tools are a
 - [Getting started with internationalizing your app](https://shopify.dev/docs/apps/best-practices/internationalization/getting-started)
 # Scratch cards
 
-The account-page app bridges its `/apps/account-page/rewards` and
-`/apps/account-page/reveal` requests to the scratch backend using
+The account-page app uses its signed app-proxy endpoints
+`/apps/account-page/rewards` and `/apps/account-page/reveal`. Its server
+then signs requests to the checkout app's
+`/api/internal/scratch/rewards` and `/api/internal/scratch/reveal` endpoints using
+`SCRATCH_INTERNAL_SECRET`. Configure the same high-entropy secret in both apps'
+runtime environments; do not commit it. For AWS Secrets Manager, use the JSON
+key `scratch_internal_secret`. The secret must be at least 32 bytes.
 
 Run `npx prisma db push`. During local development, start the app with `shopify app dev`; Shopify CLI supplies the temporary public tunnel and updates the active app configuration. Run `node scripts/expire-scratch-cards.mjs` manually when you want to clean expired cards. Add the **Scratch card thank you** block in **Settings → Checkout → Customize → Thank you → Apps**, then save. Add reward cards manually in the Scratch Cards admin page before enabling issuance.
 

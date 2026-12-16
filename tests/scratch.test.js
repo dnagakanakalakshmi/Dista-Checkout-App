@@ -3,6 +3,10 @@ import test from "node:test";
 import { eligibleRewards, pickReward } from "../app/models/pick-reward.js";
 import { signToken, verifyToken } from "../app/models/scratch-token.js";
 import {
+  isAuthorizedScratchInternalRequest,
+  scratchInternalSignature,
+} from "../app/models/scratch-internal-auth.server.js";
+import {
   hasIssueCap,
   customerIdFromViewer,
   customerIdLookupValues,
@@ -74,6 +78,60 @@ test("scratch token signing fails clearly without an application secret", () => 
   } finally {
     if (previous !== undefined) process.env.SHOPIFY_API_SECRET = previous;
   }
+});
+
+test("internal scratch requests require a valid, fresh signature bound to the request", async () => {
+  const secret = "a".repeat(64);
+  const timestamp = String(Date.now());
+  const method = "POST";
+  const pathname = "/api/internal/scratch/reveal";
+  const shop = "demo-store.myshopify.com";
+  const customer = "42";
+  const body = JSON.stringify({ token: "card.signature" });
+  const signature = scratchInternalSignature({
+    secret,
+    timestamp,
+    method,
+    pathname,
+    shop,
+    customer,
+    body,
+  });
+  const request = new Request(`https://checkout.example${pathname}`, {
+    method,
+    headers: {
+      "x-scratch-shop": shop,
+      "x-scratch-customer": customer,
+      "x-scratch-timestamp": timestamp,
+      "x-scratch-signature": signature,
+    },
+    body,
+  });
+
+  assert.equal(await isAuthorizedScratchInternalRequest(request, { secret }), true);
+  assert.equal(await isAuthorizedScratchInternalRequest(request, { secret: "wrong-secret" }), false);
+
+  const oldTimestamp = String(Date.now() - 61_000);
+  const staleSignature = scratchInternalSignature({
+    secret,
+    timestamp: oldTimestamp,
+    method,
+    pathname,
+    shop,
+    customer,
+    body,
+  });
+  const staleRequest = new Request(`https://checkout.example${pathname}`, {
+    method,
+    headers: {
+      "x-scratch-shop": shop,
+      "x-scratch-customer": customer,
+      "x-scratch-timestamp": oldTimestamp,
+      "x-scratch-signature": staleSignature,
+    },
+    body,
+  });
+  assert.equal(await isAuthorizedScratchInternalRequest(staleRequest, { secret }), false);
 });
 
 test("order and shop ids normalize from GIDs, URLs, and custom domains", () => {
