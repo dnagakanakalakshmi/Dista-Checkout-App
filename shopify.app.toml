@@ -38,7 +38,7 @@ redirect_urls = [
 ]
 
 [app_proxy]
-url = "https://shopify-app-dista-checkout.dista.care/proxy"
+url = "https://shopify-app-dista-checkout.dista.care"
 subpath = "scratch"
 prefix = "apps"
 

@@ -215,8 +215,7 @@ export function resultFor(card) {
   if (card.status === "VOID") return { state: "void", ...display };
   if (
     card.status === "REVEALED" &&
-    !card.discountCode &&
-    !["WALLET", "POINTS"].includes(template?.type)
+    !card.discountCode
   ) {
     return { state: "processing", ...display };
   }

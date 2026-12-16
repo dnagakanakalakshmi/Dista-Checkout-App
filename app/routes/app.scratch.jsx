@@ -23,7 +23,7 @@ import { TitleBar, useAppBridge } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
 import { ensureScratchSetup } from "../models/scratch.server";
-import { idOf, SCRATCH_REWARD_TYPES } from "../models/scratch-util.js";
+import { EXPIRY_UNITS, idOf, SCRATCH_REWARD_TYPES } from "../models/scratch-util.js";
 
 const types = SCRATCH_REWARD_TYPES;
 const typeLabels = {
@@ -31,7 +31,6 @@ const typeLabels = {
   FIXED: "Fixed",
   FREE_SHIPPING: "Free shipping",
 };
-const expiryUnits = ["HOURS", "DAYS", "WEEKS", "MONTHS"];
 const emptyReward = {
   label: "",
   category: "Other Scratch Cards",
@@ -342,7 +341,7 @@ export const action = async ({ request }) => {
       maximumCouponValue < 0 ||
       !Number.isInteger(expiryValue) ||
       expiryValue < 1 ||
-      !expiryUnits.includes(reward.expiryUnit) ||
+      !EXPIRY_UNITS.includes(reward.expiryUnit) ||
       !Array.isArray(segmentIds) ||
       segmentIds.some((segmentId) => typeof segmentId !== "string" || !segmentId) ||
       (maxIssued !== null && (!Number.isInteger(maxIssued) || maxIssued < 1))
@@ -780,14 +779,14 @@ function RewardForm({ reward, segments, currencyCode, onChange, onSave, onCancel
           />
           <FormLayout.Group condensed>
             <TextField
-              label="Account page category"
+              label="Category"
               value={reward.category ?? ""}
               onChange={(value) => set("category", value)}
               autoComplete="off"
               helpText="Optional. Rewards with the same category appear together. Clear this field to use the default category."
             />
             <TextField
-              label="Account page description"
+              label="Description"
               value={reward.description || ""}
               onChange={(value) => set("description", value)}
               autoComplete="off"

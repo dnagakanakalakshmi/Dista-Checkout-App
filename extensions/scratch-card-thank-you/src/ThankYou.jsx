@@ -12,7 +12,7 @@ export default function extension() {
   render(<ScratchThankYou />, document.body);
 }
 
-const APP_URL = "https://dista-checkout-app.onrender.com";
+const APP_URL = "https://shopify-app-dista-checkout.dista.care";
 const BANNER_IMAGE = `${APP_URL}/api/scratch/banner?v=2`;
 
 function readOrderId() {

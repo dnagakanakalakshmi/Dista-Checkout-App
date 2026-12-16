@@ -20,12 +20,6 @@ async function authenticateAny(request) {
     return await authenticate.public.customerAccount(request);
   } catch (error) {
     if (error instanceof Response && error.status === 204) throw error;
-    if (process.env.SCRATCH_DEBUG === "true") {
-      console.info(
-        "[scratch] customerAccount auth failed; trying checkout authentication",
-        error instanceof Response ? `${error.status} ${error.statusText}` : error,
-      );
-    }
     return await authenticate.public.checkout(request);
   }
 }
@@ -39,9 +33,6 @@ export const loader = async ({ request }) => {
     const { sessionToken, cors } = await authenticateAny(request);
     const orderId = new URL(request.url).searchParams.get("orderId");
     const shop = shopFromSessionToken(sessionToken);
-    if (process.env.SCRATCH_DEBUG === "true") {
-      console.info("[scratch] status lookup", { shop, orderId });
-    }
 
     const card = await getCardForStorefront({
       shop,

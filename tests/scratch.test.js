@@ -45,7 +45,6 @@ test("eligible rewards include the exact minimum and exclude inactive or zero-we
     { id: "cap-reached", type: "PERCENT", active: true, weight: 1, minOrderValue: 0, maxIssued: 1, issuedCount: 1 },
     { id: "below-cap", type: "FIXED", active: true, weight: 1, minOrderValue: 0, maxIssued: 2, issuedCount: 1 },
     { id: "free-shipping", type: "FREE_SHIPPING", active: true, weight: 1, minOrderValue: 0 },
-    { id: "legacy", type: "POINTS", active: true, weight: 1, minOrderValue: 0 },
   ];
   assert.deepEqual(
     eligibleRewards(rewards, 1000).map((reward) => reward.id),

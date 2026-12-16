@@ -5,7 +5,8 @@ import { shopFromDest } from "../models/scratch-util.js";
 import { scratchPage } from "../utils/scratch-page.server";
 
 export const loader = async ({ request, params }) => {
-  const { shop } = await authenticate.public.appProxy(request);
+  const appProxy = await authenticate.public.appProxy(request);
+  const shop = appProxy.session?.shop || new URL(request.url).searchParams.get("shop") || "";
   const normalizedShop = shopFromDest(shop);
   const id = verifyToken(params.token);
   const card = id

@@ -37,10 +37,6 @@ async function ensureIssuedExpiry(card) {
   return { ...card, expiresAt };
 }
 
-function debugScratch(message, details) {
-  if (process.env.SCRATCH_DEBUG === "true") console.info(message, details);
-}
-
 function orderFields(order) {
   const customerId =
     order.customer?.admin_graphql_api_id ||
@@ -80,21 +76,13 @@ async function issueCardForOrderInternal(shop, orderPayload) {
   }
   const skipTestOrder =
     process.env.SCRATCH_SKIP_TEST_ORDERS === "true" && orderPayload?.test;
-  debugScratch("[scratch] issue start", {
-    shop,
-    orderId: orderPayload?.id,
-    testOrder: Boolean(orderPayload?.test),
-    skipTestOrder: Boolean(skipTestOrder),
-  });
 
   if (skipTestOrder) {
-    debugScratch("[scratch] skip: test order", { shop, orderId: orderPayload?.id });
     return null;
   }
 
   const order = orderFields(orderPayload || {});
   if (!order.orderId) {
-    debugScratch("[scratch] skip: missing order id");
     return null;
   }
   if (order.total === null) {
@@ -114,13 +102,6 @@ async function issueCardForOrderInternal(shop, orderPayload) {
     where: { shop_orderId: { shop, orderId: order.orderId } },
   });
   if (existing) {
-    debugScratch("[scratch] card already exists", {
-      shop,
-      orderId: order.orderId,
-      cardId: existing.id,
-      status: existing.status,
-      rewardTemplateId: existing.rewardTemplateId,
-    });
     return existing;
   }
 
@@ -129,47 +110,8 @@ async function issueCardForOrderInternal(shop, orderPayload) {
   const activeRewards = await db.rewardTemplate.findMany({
     where: { shop, active: true, type: { in: SCRATCH_REWARD_TYPES } },
   });
-  const rewardEvaluations =
-    process.env.SCRATCH_DEBUG === "true"
-      ? activeRewards.map((reward) => ({
-          id: reward.id,
-          label: reward.label,
-          weight: reward.weight,
-          minOrderValue: reward.minOrderValue,
-          orderMeetsMinimum: order.total >= Number(reward.minOrderValue),
-          hasPositiveWeight: Number(reward.weight) > 0,
-          maxIssued: reward.maxIssued,
-          issuedCount: reward.issuedCount,
-          issueCapReached:
-            hasIssueCap(reward) && Number(reward.issuedCount) >= Number(reward.maxIssued),
-          segmentIds: reward.segmentIds || [],
-        }))
-      : undefined;
-  debugScratch(
-    "[scratch] order reward eligibility input",
-    rewardEvaluations
-      ? {
-          shop,
-          orderId: order.orderId,
-          orderTotal: order.total,
-          orderCurrency: order.totalCurrency,
-          totalSource: order.totalSource,
-          rawTotal: order.rawTotal,
-          hasCustomer: Boolean(order.customerId),
-          activeRewardCount: activeRewards.length,
-          rewards: rewardEvaluations,
-        }
-      : { shop, orderId: order.orderId, activeRewardCount: activeRewards.length },
-  );
   let candidates = eligibleRewards(activeRewards, order.total);
   if (!candidates.length) {
-    debugScratch("[scratch] skip: no reward passes amount, weight, and issue-cap checks", {
-      shop,
-      orderId: order.orderId,
-      orderTotal: order.total,
-      orderCurrency: order.totalCurrency,
-      rewards: rewardEvaluations,
-    });
     return null;
   }
 
@@ -230,73 +172,21 @@ async function issueCardForOrderInternal(shop, orderPayload) {
       for (const result of membershipResults) {
         if (result.matched) customerSegmentIds.add(result.segmentId);
       }
-      debugScratch("[scratch] customer segment eligibility results", {
-        shop,
-        orderId: order.orderId,
-        results: membershipResults,
-      });
     } else {
-      debugScratch("[scratch] segment eligibility skipped: order has no customer", {
-        shop,
-        orderId: order.orderId,
-        requiredSegmentIds: configuredSegments,
-      });
     }
-    const beforeSegmentCheck = candidates;
     candidates = candidates.filter((reward) =>
       matchesRewardSegments(reward, customerSegmentIds),
     );
-    debugScratch("[scratch] reward segment eligibility results", {
-      shop,
-      orderId: order.orderId,
-      matchedSegmentIds: [...customerSegmentIds],
-      rewards: beforeSegmentCheck.map((reward) => ({
-        id: reward.id,
-        label: reward.label,
-        requiredSegmentIds: reward.segmentIds || [],
-        matched: candidates.some((candidate) => candidate.id === reward.id),
-      })),
-    });
   }
   if (!candidates.length) {
-    debugScratch("[scratch] skip: customer does not match eligible reward segments", {
-      shop,
-      orderId: order.orderId,
-      orderTotal: order.total,
-      orderCurrency: order.totalCurrency,
-    });
     return null;
   }
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const reward = pickReward(candidates, order.total);
     if (!reward) {
-      debugScratch("[scratch] skip: reward selection returned no eligible reward", {
-        shop,
-        orderId: order.orderId,
-        orderTotal: order.total,
-        orderCurrency: order.totalCurrency,
-        candidates: candidates.map(({ id, label, weight, minOrderValue, maxIssued, issuedCount }) => ({
-          id,
-          label,
-          weight,
-          minOrderValue,
-          maxIssued,
-          issuedCount,
-        })),
-      });
       return null;
     }
-    debugScratch("[scratch] reward selected", {
-      shop,
-      orderId: order.orderId,
-      attempt: attempt + 1,
-      rewardId: reward.id,
-      rewardLabel: reward.label,
-      weight: reward.weight,
-      minOrderValue: reward.minOrderValue,
-      eligibleRewardCount: candidates.length,
-    });
     let reserved = false;
     if (hasIssueCap(reward)) {
       const result = await db.rewardTemplate.updateMany({
@@ -337,12 +227,6 @@ async function issueCardForOrderInternal(shop, orderPayload) {
         },
         include: { rewardTemplate: true },
       });
-      debugScratch("[scratch] card created", {
-        shop,
-        orderId: order.orderId,
-        rewardId: reward.id,
-        rewardLabel: reward.label,
-      });
       return created;
     } catch (error) {
       if (reserved) {
@@ -370,80 +254,52 @@ async function issueCardForOrderInternal(shop, orderPayload) {
 }
 
 export async function issueCardForOrder(shop, orderPayload) {
-  const startedAt = Date.now();
-  try {
-    return await issueCardForOrderInternal(shop, orderPayload);
-  } finally {
-    debugScratch("[scratch] issuance duration", {
-      shop,
-      orderId: orderPayload?.id,
-      durationMs: Date.now() - startedAt,
-    });
-  }
+  return issueCardForOrderInternal(shop, orderPayload);
 }
 
 async function fetchAdminOrder(shop, orderId) {
-  const startedAt = Date.now();
   const gid = String(orderId).startsWith("gid://")
     ? orderId
     : `gid://shopify/Order/${normalizeOrderId(orderId)}`;
-  try {
-    const { admin } = await unauthenticated.admin(shop);
-    const response = await admin.graphql(
-      `#graphql
-      query ScratchOrder($id: ID!) {
-        order(id: $id) {
-          id
-          name
-          createdAt
-          cancelledAt
-          test
-          fullyPaid
-          displayFinancialStatus
-          currencyCode
-          presentmentCurrencyCode
-          currentTotalPriceSet { shopMoney { amount currencyCode } }
-          customer { id }
-        }
-      }`,
-      { variables: { id: gid } },
-    );
-    const json = await response.json();
-    if (json.errors?.length) {
-      console.error("[scratch] admin order query failed", json.errors);
-      throw new Error("Unable to load order details from Shopify.");
-    }
-    return json.data?.order || null;
-  } finally {
-    debugScratch("[scratch] lazy Shopify order query duration", {
-      shop,
-      orderId,
-      durationMs: Date.now() - startedAt,
-    });
+  const { admin } = await unauthenticated.admin(shop);
+  const response = await admin.graphql(
+    `#graphql
+    query ScratchOrder($id: ID!) {
+      order(id: $id) {
+        id
+        name
+        createdAt
+        cancelledAt
+        test
+        fullyPaid
+        displayFinancialStatus
+        currencyCode
+        presentmentCurrencyCode
+        currentTotalPriceSet { shopMoney { amount currencyCode } }
+        customer { id }
+      }
+    }`,
+    { variables: { id: gid } },
+  );
+  const json = await response.json();
+  if (json.errors?.length) {
+    console.error("[scratch] admin order query failed", json.errors);
+    throw new Error("Unable to load order details from Shopify.");
   }
+  return json.data?.order || null;
 }
 
 export async function issueCardFromAdminOrder(shop, orderId, viewerSub) {
   const order = await fetchAdminOrder(shop, orderId);
   if (!order || order.cancelledAt || !order.fullyPaid) {
-    debugScratch("[scratch] skip lazy issue: missing, cancelled, or unpaid order", {
-      shop,
-      orderId,
-      found: Boolean(order),
-      cancelled: Boolean(order?.cancelledAt),
-      fullyPaid: Boolean(order?.fullyPaid),
-      financialStatus: order?.displayFinancialStatus,
-    });
     return null;
   }
   const viewer = customerIdFromViewer(viewerSub);
   const orderCustomer = idOf(order.customer?.id);
   if (orderCustomer && viewer && orderCustomer !== viewer) {
-    debugScratch("[scratch] skip lazy issue: customer mismatch", { shop, orderId });
     return null;
   }
   if (!viewer && order.createdAt && Date.now() - new Date(order.createdAt).getTime() > 30 * 60 * 1000) {
-    debugScratch("[scratch] skip lazy issue: guest window expired", { shop, orderId });
     return null;
   }
   return issueCardForOrder(shop, orderPayloadFromAdmin(order));
@@ -518,11 +374,6 @@ export async function voidCardForOrder(shop, orderId) {
 export async function markScratchCardRedeemed(shop, orderPayload) {
   const discountCodes = scratchDiscountCodesFromOrder(orderPayload);
   const normalizedShop = shopFromDest(shop);
-  debugScratch("[scratch] redemption webhook received", {
-    shop: normalizedShop,
-    orderId: orderPayload?.id,
-    discountCodeCount: discountCodes.length,
-  });
   if (!normalizedShop || !discountCodes.length) return null;
   const card = await db.scratchCard.findFirst({
     where: {
@@ -552,11 +403,6 @@ export async function markScratchCardRedeemed(shop, orderPayload) {
       console.error("[scratch] redeemed discount deactivation failed", error);
     }
   }
-  debugScratch("[scratch] reward marked redeemed", {
-    shop: normalizedShop,
-    orderId: orderPayload?.id,
-    cardId: card.id,
-  });
   return db.scratchCard.findUnique({ where: { id: card.id }, include: { rewardTemplate: true } });
 }
 
@@ -626,7 +472,6 @@ export async function getCustomerScratchRewards(shop, customerId) {
 }
 
 async function createDiscount(shop, card, reward, expiresAt) {
-  if (["WALLET", "POINTS"].includes(reward.type)) return { code: null, id: null };
   const { admin } = await unauthenticated.admin(shop);
   const discountCode = code();
   const context = card.customerId

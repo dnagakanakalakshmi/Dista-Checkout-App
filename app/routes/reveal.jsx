@@ -14,10 +14,15 @@ async function readToken(request) {
 
 export const action = async ({ request }) => {
   try {
-    const { shop, loggedInCustomerId } = await authenticate.public.appProxy(request);
+    const appProxy = await authenticate.public.appProxy(request);
+    const params = new URL(request.url).searchParams;
+    const shop = appProxy.session?.shop || params.get("shop") || "";
+    const loggedInCustomerId =
+      params.get("logged_in_customer_id") || "";
     const token = await readToken(request);
     return json(await revealCard(token, loggedInCustomerId, shop));
   } catch (error) {
+    if (error instanceof Response) return error;
     console.error("Scratch reveal failed", error);
     return json(
       { state: "error", error: "Could not reveal your card. Please retry." },
