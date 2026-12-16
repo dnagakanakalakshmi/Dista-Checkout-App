@@ -354,8 +354,6 @@ This template uses [Remix](https://remix.run). The following Shopify tools are a
 
 The account-page app bridges its `/apps/account-page/rewards` and
 `/apps/account-page/reveal` requests to the scratch backend using
-`SCRATCH_INTERNAL_SECRET`. Configure the same random secret in both apps; keep
-it out of source control.
 
 Run `npx prisma db push`, then `node scripts/seed-scratch.mjs your-shop.myshopify.com` to create the database collections and sample rewards. During local development, start the app with `shopify app dev`; Shopify CLI supplies the temporary public tunnel and updates the active app configuration. Run `node scripts/expire-scratch-cards.mjs` manually when you want to clean expired cards. Add the **Scratch card thank you** block in **Settings → Checkout → Customize → Thank you → Apps**, then save.
 
